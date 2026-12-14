@@ -21,6 +21,7 @@
   const sb = window.supabase.createClient(CFG.url, CFG.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
 
   // Invitation dans l'adresse : ?invite=CODE (gardée pendant la connexion)
+  const recovery = /type=recovery/.test(location.hash);
   const qs = new URLSearchParams(location.search);
   if (qs.get('invite')) { store.set('bredele-invite', qs.get('invite')); qs.delete('invite'); history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : '') + location.hash); }
 
@@ -32,7 +33,10 @@
     const uid = session.user.id;
     try {
       // 1. Prénom
+      if (recovery) await newPassword();
       let { data: prof } = await sb.from('profils').select('prenom').eq('user_id', uid).maybeSingle();
+      const metaName = (session.user.user_metadata?.prenom || '').trim();
+      if (!prof && metaName) { const { error } = await sb.from('profils').upsert({ user_id: uid, prenom: metaName.slice(0, 40) }); if (!error) prof = { prenom: metaName }; }
       if (!prof) prof = await askName(uid);
       // 2. Invitation en attente
       const code = store.get('bredele-invite');
@@ -55,20 +59,69 @@
 
   function alertGate(msg) { const n = document.createElement('p'); n.className = 'gerr'; n.innerHTML = msg; box.prepend(n); }
 
-  function login(msg = '') {
-    show(`<h2>Bienvenue dans le carnet des Bredele</h2>
-      <p>Entrez votre adresse e-mail : vous recevrez un lien pour vous connecter, sans mot de passe.</p>
-      ${store.get('bredele-invite') ? '<p class="gok">Vous avez été invité dans un carnet de famille : connectez-vous pour le rejoindre.</p>' : ''}
-      <form id="glog"><label class="fld">Adresse e-mail<input type="email" name="email" required autocomplete="email" placeholder="prenom@exemple.fr"></label>
-      <button class="btn main" type="submit">Recevoir le lien</button></form>${msg}`);
-    $('#glog').addEventListener('submit', async e => {
-      e.preventDefault();
-      const email = new FormData(e.target).get('email').trim();
-      const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Envoi…';
-      const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-      if (error) { b.disabled = false; b.textContent = 'Recevoir le lien'; alertGate(`Pas pu envoyer le lien : ${esc(err(error))}.`); return; }
-      show(`<h2>Regardez vos e-mails</h2><p>Un lien de connexion vient de partir vers <strong>${esc(email)}</strong>. Ouvrez-le sur cet appareil.</p><p class="meta">Rien reçu ? Regardez dans les indésirables, ou <a href="#" id="gback">recommencez</a>.</p>`);
-      $('#gback').onclick = ev => { ev.preventDefault(); login(); };
+  const back = location.origin + location.pathname;
+  function login(mode = 'in') {
+    const inv = store.get('bredele-invite') ? '<p class="gok">Vous avez été invité dans un carnet de famille : connectez-vous ou créez votre compte pour le rejoindre.</p>' : '';
+    const tabs = `<div class="gtabs" role="tablist"><button type="button" role="tab" data-m="in" aria-selected="${mode === 'in'}">Se connecter</button><button type="button" role="tab" data-m="up" aria-selected="${mode === 'up'}">Créer un compte</button></div>`;
+    if (mode === 'forgot') {
+      show(`<h2>Mot de passe oublié</h2><p>Entrez votre adresse e-mail : vous recevrez un lien pour choisir un nouveau mot de passe.</p>
+        <form id="gfg"><label class="fld">Adresse e-mail<input type="email" name="email" required autocomplete="email"></label><button class="btn main" type="submit">Recevoir le lien</button></form>
+        <p class="meta"><a href="#" data-m="in">Retour à la connexion</a></p>`);
+      $('#gfg').addEventListener('submit', async e => {
+        e.preventDefault(); const email = new FormData(e.target).get('email').trim();
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: back });
+        if (error) { alertGate(`Pas pu envoyer le lien : ${esc(err(error))}.`); return; }
+        show(`<h2>Regardez vos e-mails</h2><p>Un lien pour choisir un nouveau mot de passe vient de partir vers <strong>${esc(email)}</strong>.</p><p class="meta"><a href="#" data-m="in">Retour à la connexion</a></p>`);
+      });
+    } else {
+      const up = mode === 'up';
+      show(`<h2>Bienvenue dans le carnet des Bredele</h2>${inv}${tabs}
+        <form id="glog">${up ? '<label class="fld">Prénom<input name="prenom" required maxlength="40" autocomplete="given-name"></label>' : ''}
+        <label class="fld">Adresse e-mail<input type="email" name="email" required autocomplete="email" placeholder="prenom@exemple.fr"></label>
+        <label class="fld">Mot de passe${up ? ' <small>8 caractères minimum</small>' : ''}<input type="password" name="pw" required minlength="${up ? 8 : 1}" autocomplete="${up ? 'new-password' : 'current-password'}"></label>
+        <label class="tgl"><input type="checkbox" id="gshow"> Afficher le mot de passe</label>
+        <button class="btn main" type="submit">${up ? 'Créer mon compte' : 'Se connecter'}</button></form>
+        ${up ? '' : '<p class="meta"><a href="#" data-m="forgot">Mot de passe oublié ?</a></p>'}`);
+      $('#gshow').onchange = e => { $('#glog [name=pw]').type = e.target.checked ? 'text' : 'password'; };
+      $('#glog').addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = new FormData(e.target), email = f.get('email').trim(), password = f.get('pw');
+        const b = e.target.querySelector('button[type=submit]'); b.disabled = true;
+        if (up) {
+          const prenom = (f.get('prenom') || '').trim().slice(0, 40);
+          const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: back, data: { prenom } } });
+          b.disabled = false;
+          if (error) { alertGate(`Pas pu créer le compte : ${esc(frErr(error))}.`); return; }
+          if (!data.session) show(`<h2>Plus qu'une étape</h2><p>Un e-mail de confirmation vient de partir vers <strong>${esc(email)}</strong>. Cliquez sur le lien qu'il contient, puis revenez vous connecter.</p><p class="meta"><a href="#" data-m="in">Se connecter</a></p>`);
+        } else {
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          b.disabled = false;
+          if (error) alertGate(esc(frErr(error)));
+        }
+      });
+    }
+    box.querySelectorAll('[data-m]').forEach(a => a.onclick = ev => { ev.preventDefault(); login(a.dataset.m); });
+  }
+
+  function frErr(e) {
+    const m = err(e);
+    if (/invalid login credentials/i.test(m)) return 'Adresse e-mail ou mot de passe incorrect';
+    if (/email not confirmed/i.test(m)) return 'Adresse e-mail pas encore confirmée : cliquez sur le lien reçu par e-mail';
+    if (/already registered|already exists/i.test(m)) return 'Un compte existe déjà avec cette adresse : connectez-vous';
+    if (/password should be|at least/i.test(m)) return 'Mot de passe trop court (8 caractères minimum)';
+    if (/rate limit/i.test(m)) return 'Trop d\'essais, réessayez dans quelques minutes';
+    return m;
+  }
+
+  function newPassword() {
+    return new Promise(res => {
+      show(`<h2>Nouveau mot de passe</h2><form id="gnp"><label class="fld">Nouveau mot de passe <small>8 caractères minimum</small><input type="password" name="pw" required minlength="8" autocomplete="new-password"></label><button class="btn main" type="submit">Enregistrer</button></form>`);
+      $('#gnp').addEventListener('submit', async e => {
+        e.preventDefault();
+        const { error } = await sb.auth.updateUser({ password: new FormData(e.target).get('pw') });
+        if (error) { alertGate(esc(frErr(error))); return; }
+        res();
+      });
     });
   }
 
@@ -228,5 +281,5 @@
   };
 
   sb.auth.getSession().then(({ data }) => { if (data.session) start(data.session); else login(); });
-  sb.auth.onAuthStateChange((ev, session) => { if (session && !started) start(session); });
+  sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_OUT') return; if (session && !started) start(session); });
 })();

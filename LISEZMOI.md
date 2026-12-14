@@ -31,24 +31,30 @@ Choisissez l'une des deux méthodes :
 
 Notez l'adresse obtenue, par exemple `https://carnet-bredele.vercel.app`.
 
-## 3. Brancher la connexion par e-mail
+## 3. Régler la connexion (e-mail + mot de passe)
 
-Dans Supabase, allez dans **Authentication**, puis **URL Configuration** :
+Chacun crée son compte avec son prénom, son e-mail et un mot de passe de 8 caractères minimum. Un lien « Mot de passe oublié ? » permet d'en choisir un nouveau.
 
-- **Site URL :** l'adresse Vercel (`https://carnet-bredele.vercel.app`).
-- **Redirect URLs :** ajoutez la même adresse, suivie de `/**` (par exemple `https://carnet-bredele.vercel.app/**`).
+Dans Supabase :
 
-La connexion se fait par **lien magique** : on tape son e-mail, on clique sur le lien reçu, et c'est tout, sans mot de passe.
+1. **Authentication → URL Configuration**
+   - **Site URL :** l'adresse Vercel (`https://carnet-bredele.vercel.app`).
+   - **Redirect URLs :** ajoutez la même adresse suivie de `/**` (par exemple `https://carnet-bredele.vercel.app/**`). Les liens « mot de passe oublié » en ont besoin.
+2. **Authentication → Sign In / Providers → Email**
+   - Laissez **Email** activé.
+   - **Confirm email**, deux possibilités :
+     - *Activé* (par défaut) : chaque nouveau compte reçoit un e-mail à confirmer avant de pouvoir se connecter. C'est plus sûr, mais il faut des e-mails qui arrivent (voir l'encadré ci-dessous).
+     - *Désactivé* : le compte marche tout de suite, sans e-mail. C'est le plus simple entre collègues. Seul « mot de passe oublié » enverra encore un e-mail.
+   - Minimum password length : 8.
 
-> ⚠️ **Limite d'envoi d'e-mails :** l'envoi d'e-mails intégré à Supabase n'envoie que quelques e-mails par heure, et il est fait pour tester. Avant d'ouvrir l'appli à plusieurs collègues, branchez un vrai service d'envoi.
-> Dans Supabase, allez dans **Authentication**, puis **Emails** (ou **SMTP Settings**), et renseignez par exemple Brevo, Resend ou le SMTP de votre messagerie.
-> Vous pouvez aussi traduire le modèle d'e-mail **Magic Link** en français au même endroit.
+> ⚠️ **Envoi d'e-mails :** l'envoi intégré à Supabase n'envoie que quelques e-mails par heure, et il est fait pour tester. Si vous gardez « Confirm email », ou pour que « mot de passe oublié » marche bien, branchez un vrai service d'envoi dans **Authentication → Emails** (ou **SMTP Settings**), par exemple Brevo, Resend ou le SMTP de votre messagerie. Vous pouvez aussi y traduire en français les modèles « Confirm signup » et « Reset password ».
 
 ## 4. Utilisation
 
-1. La première personne se connecte, donne son prénom et **crée le carnet** de sa famille.
+1. La première personne crée son compte (prénom, e-mail, mot de passe), puis **crée le carnet** de sa famille.
 2. Elle clique sur **Inviter** (en haut de la page), copie le lien et l'envoie à ses proches. Le lien marche 30 jours.
-3. Chaque collègue qui veut son propre carnet ouvre simplement l'adresse du site et crée le sien.
+3. La personne invitée ouvre le lien, crée son compte ou se connecte, et arrive directement dans le carnet.
+4. Chaque collègue qui veut son propre carnet ouvre simplement l'adresse du site, crée son compte et crée son carnet.
 
 Les cases cochées par la famille apparaissent en direct, sans recharger la page.
 
@@ -57,7 +63,7 @@ Les cases cochées par la famille apparaissent en direct, sans recharger la page
 | Fichier | Rôle |
 |---|---|
 | `index.html` | L'appli : recettes, suivi, boîtes, album, fiches |
-| `carnet-supabase.js` | Connexion, carnets de famille, invitations, enregistrement et photos sur Supabase |
+| `carnet-supabase.js` | Connexion (e-mail + mot de passe), carnets de famille, invitations, enregistrement et photos sur Supabase |
 | `config.js` | **À remplir** : adresse et clé publique du projet Supabase |
 | `vendor/supabase.js` | Bibliothèque Supabase (version 2.119.2), embarquée pour ne dépendre d'aucun autre site |
 | `supabase/schema.sql` | Le script à lancer une fois dans Supabase |
