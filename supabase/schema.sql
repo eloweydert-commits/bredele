@@ -115,6 +115,16 @@ revoke all on function public.creer_foyer(text), public.creer_invitation(uuid), 
 grant execute on function public.creer_foyer(text), public.creer_invitation(uuid), public.rejoindre_foyer(text), public.quitter_foyer(uuid) to authenticated;
 grant execute on function public.est_membre(uuid), public.est_proprio(uuid), public.partage_un_foyer(uuid) to authenticated;
 
+-- ---------- Droits sur les tables ----------
+-- Les projets Supabase récents ne donnent plus ces droits automatiquement.
+-- Les règles RLS ci-dessous décident ensuite de ce que chacun voit vraiment.
+grant usage on schema public to authenticated;
+grant select, insert, update on public.profils to authenticated;
+grant select, update on public.foyers to authenticated;
+grant select, delete on public.membres to authenticated;
+grant select, insert, update, delete on public.docs to authenticated;
+revoke all on public.invitations from anon, authenticated;
+
 -- ---------- Règles d'accès (RLS) ----------
 alter table public.profils enable row level security;
 alter table public.foyers enable row level security;
